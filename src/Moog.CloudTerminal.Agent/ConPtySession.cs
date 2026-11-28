@@ -44,6 +44,7 @@ public sealed class ConPtySession : IAsyncDisposable
         SafeFileHandle? appInput = null;
         SafeFileHandle? appOutput = null;
         IntPtr attributeList = IntPtr.Zero;
+        var attributeListInitialized = false;
 
         try
         {
@@ -52,42 +53,32 @@ public sealed class ConPtySession : IAsyncDisposable
             if (!NativeMethods.CreatePipe(out appOutput, out ptyOutput, IntPtr.Zero, 0))
                 ThrowLastWin32("CreatePipe(output)");
 
-            if (!NativeMethods.SetHandleInformation(appInput, NativeMethods.HANDLE_FLAG_INHERIT, 0) ||
-                !NativeMethods.SetHandleInformation(appOutput, NativeMethods.HANDLE_FLAG_INHERIT, 0))
-                ThrowLastWin32("SetHandleInformation");
-
             var hr = NativeMethods.CreatePseudoConsole(new NativeMethods.Coord((short)columns, (short)rows), ptyInput, ptyOutput, 0, out _pseudoConsole);
             if (hr != 0)
                 Marshal.ThrowExceptionForHR(hr);
 
             IntPtr attributeListSize = IntPtr.Zero;
             _ = NativeMethods.InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref attributeListSize);
+            if (attributeListSize == IntPtr.Zero)
+                ThrowLastWin32("InitializeProcThreadAttributeList(size)");
             attributeList = Marshal.AllocHGlobal(attributeListSize);
             if (!NativeMethods.InitializeProcThreadAttributeList(attributeList, 1, 0, ref attributeListSize))
                 ThrowLastWin32("InitializeProcThreadAttributeList");
-
-            var pseudoConsolePointer = Marshal.AllocHGlobal(IntPtr.Size);
-            try
-            {
-                Marshal.WriteIntPtr(pseudoConsolePointer, _pseudoConsole);
-                if (!NativeMethods.UpdateProcThreadAttribute(
-                    attributeList, 0, (IntPtr)NativeMethods.PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
-                    pseudoConsolePointer, (IntPtr)IntPtr.Size, IntPtr.Zero, IntPtr.Zero))
-                    ThrowLastWin32("UpdateProcThreadAttribute");
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(pseudoConsolePointer);
-            }
+            attributeListInitialized = true;
 
             var startup = new NativeMethods.StartupInfoEx
             {
                 StartupInfo = new NativeMethods.StartupInfo { cb = Marshal.SizeOf<NativeMethods.StartupInfoEx>() },
                 lpAttributeList = attributeList
             };
+            if (!NativeMethods.UpdateProcThreadAttribute(
+                attributeList, 0, (IntPtr)NativeMethods.PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
+                _pseudoConsole, (IntPtr)IntPtr.Size, IntPtr.Zero, IntPtr.Zero))
+                ThrowLastWin32("UpdateProcThreadAttribute");
+
             var mutableCommandLine = new StringBuilder(commandLine);
             if (!NativeMethods.CreateProcessW(
-                application, mutableCommandLine, IntPtr.Zero, IntPtr.Zero, true,
+                application, mutableCommandLine, IntPtr.Zero, IntPtr.Zero, false,
                 NativeMethods.EXTENDED_STARTUPINFO_PRESENT | NativeMethods.CREATE_UNICODE_ENVIRONMENT,
                 IntPtr.Zero, _workspace, ref startup, out var processInfo))
                 ThrowLastWin32("CreateProcessW");
@@ -120,7 +111,8 @@ public sealed class ConPtySession : IAsyncDisposable
         {
             if (attributeList != IntPtr.Zero)
             {
-                NativeMethods.DeleteProcThreadAttributeList(attributeList);
+                if (attributeListInitialized)
+                    NativeMethods.DeleteProcThreadAttributeList(attributeList);
                 Marshal.FreeHGlobal(attributeList);
             }
             ptyInput?.Dispose();
