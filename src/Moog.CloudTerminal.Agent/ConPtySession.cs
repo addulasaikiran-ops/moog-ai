@@ -135,10 +135,28 @@ public sealed class ConPtySession : IAsyncDisposable
     public async Task<int> ReadOutputAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
         var stream = _outputStream ?? throw new InvalidOperationException("The terminal session is not running.");
-        // Read on a worker thread so the synchronous ConPTY pipe does not block the
-        // WebSocket receive loop. Disposing the stream during teardown releases a blocked read.
-        var readTask = Task.Run(() => stream.Read(buffer.Span));
-        return await readTask.WaitAsync(cancellationToken);
+        var pipe = _output ?? throw new InvalidOperationException("The terminal session is not running.");
+
+        // ConPTY requires synchronous pipe handles. Peek first so a worker never
+        // blocks indefinitely in ReadFile while the WebSocket is being cancelled.
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!NativeMethods.PeekNamedPipe(pipe, IntPtr.Zero, 0, IntPtr.Zero, out var available, IntPtr.Zero))
+            {
+                var error = Marshal.GetLastWin32Error();
+                if (error is 109 or 232) return 0; // ERROR_BROKEN_PIPE / ERROR_NO_DATA
+                throw new System.ComponentModel.Win32Exception(error, "PeekNamedPipe(output)");
+            }
+
+            if (available > 0)
+            {
+                var count = (int)Math.Min((uint)buffer.Length, available);
+                return stream.Read(buffer.Span[..count]);
+            }
+
+            await Task.Delay(15, cancellationToken);
+        }
     }
 
     public void Resize(int columns, int rows)
