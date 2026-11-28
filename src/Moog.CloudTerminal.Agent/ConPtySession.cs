@@ -122,17 +122,22 @@ public sealed class ConPtySession : IAsyncDisposable
         }
     }
 
-    public async Task WriteInputAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken = default)
+    public Task WriteInputAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (_inputStream is null) throw new InvalidOperationException("The terminal session is not running.");
-        await _inputStream.WriteAsync(bytes, cancellationToken);
-        await _inputStream.FlushAsync(cancellationToken);
+        // ConPTY communication pipes are documented as synchronous handles.
+        _inputStream.Write(bytes.Span);
+        _inputStream.Flush();
+        return Task.CompletedTask;
     }
 
     public async Task<int> ReadOutputAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
-        if (_outputStream is null) throw new InvalidOperationException("The terminal session is not running.");
-        return await _outputStream.ReadAsync(buffer, cancellationToken);
+        var stream = _outputStream ?? throw new InvalidOperationException("The terminal session is not running.");
+        // Read on a worker thread so the synchronous ConPTY pipe does not block the
+        // WebSocket receive loop. Disposing the stream during teardown releases a blocked read.
+        return await Task.Run(() => stream.Read(buffer.Span), cancellationToken);
     }
 
     public void Resize(int columns, int rows)
