@@ -34,7 +34,7 @@ internal static class NativeMethods
         public IntPtr hStdInput, hStdOutput, hStdError;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     internal struct StartupInfoEx
     {
         public StartupInfo StartupInfo;
@@ -93,7 +93,7 @@ internal static class NativeMethods
         uint dwCreationFlags,
         IntPtr lpEnvironment,
         string lpCurrentDirectory,
-        ref StartupInfoEx lpStartupInfo,
+        ref StartupInfo lpStartupInfo,
         out ProcessInformation lpProcessInformation);
 
     [DllImport("kernel32.dll", SetLastError = true)]
