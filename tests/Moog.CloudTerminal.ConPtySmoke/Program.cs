@@ -24,7 +24,7 @@ return 0;
 static async Task VerifyShellMatrixAsync(string root)
 {
     await VerifyCommandAsync("cmd", "echo MOOG_CMD_OK\r", "MOOG_CMD_OK", root);
-    await VerifyCommandAsync("powershell", "Write-Output 'MOOG_PS_OK'\r", "MOOG_PS_OK", root);
+    await VerifyCommandAsync("powershell", "if ($PSVersionTable.PSVersion.ToString() -ne '5.1') { throw 'Expected Windows PowerShell 5.1' }; Write-Output 'MOOG_PS51_OK'\r", "MOOG_PS51_OK", root);
 
     await VerifyCommandAsync(
         "powershell",
@@ -167,7 +167,10 @@ static async Task VerifyAgentProtocolAsync(string root)
         if (!healthy) throw new TimeoutException($"Agent health endpoint did not become ready. stderr: {stderr}");
 
         await VerifyRejectedHandshakeAsync("Bearer invalid-token", "Agent accepted an invalid bearer token.");
+        await VerifyRejectedHandshakeAsync("", "Agent accepted a connection without a bearer token.");
         await VerifyInvalidProtocolAsync(token);
+        await VerifyInvalidBinaryFrameAsync(token);
+        await VerifyOversizedMessageAsync(token);
         await VerifyDoubleCreateRejectedAsync(token);
         await VerifyConcurrentSessionRejectedAsync(token);
         await VerifyWebSocketInputAndExitAsync(token);
@@ -203,6 +206,25 @@ static async Task VerifyInvalidProtocolAsync(string token)
     using var frame = await ReceiveJsonAsync(socket, CancellationToken.None);
     if (frame.RootElement.GetProperty("type").GetString() != "session.error")
         throw new InvalidOperationException("Invalid WebSocket protocol message was not rejected.");
+}
+
+static async Task VerifyInvalidBinaryFrameAsync(string token)
+{
+    using var socket = await ConnectAsync(token);
+    await socket.SendAsync(new byte[] { 0x01, 0x02 }, WebSocketMessageType.Binary, true, CancellationToken.None);
+    using var frame = await ReceiveJsonAsync(socket, CancellationToken.None);
+    if (frame.RootElement.GetProperty("type").GetString() != "session.error")
+        throw new InvalidOperationException("Binary WebSocket frame was not rejected.");
+}
+
+static async Task VerifyOversizedMessageAsync(string token)
+{
+    using var socket = await ConnectAsync(token);
+    var oversized = JsonSerializer.SerializeToUtf8Bytes(new { type = "unknown", data = new string('x', 17 * 1024) });
+    await socket.SendAsync(oversized, WebSocketMessageType.Text, true, CancellationToken.None);
+    using var frame = await ReceiveJsonAsync(socket, CancellationToken.None);
+    if (frame.RootElement.GetProperty("type").GetString() != "session.error")
+        throw new InvalidOperationException("Oversized WebSocket message was not rejected.");
 }
 
 static async Task VerifyDoubleCreateRejectedAsync(string token)
