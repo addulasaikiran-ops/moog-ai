@@ -93,7 +93,7 @@ internal static class NativeMethods
         uint dwCreationFlags,
         IntPtr lpEnvironment,
         string lpCurrentDirectory,
-        ref StartupInfo lpStartupInfo,
+        ref StartupInfoEx lpStartupInfo,
         out ProcessInformation lpProcessInformation);
 
     [DllImport("kernel32.dll", SetLastError = true)]
