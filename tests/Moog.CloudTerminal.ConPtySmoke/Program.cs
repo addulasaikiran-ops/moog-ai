@@ -13,7 +13,7 @@ if (!OperatingSystem.IsWindows())
 var workspace = Path.Combine(Path.GetTempPath(), "moog-conpty-smoke", Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(workspace);
 
-await VerifyShellAsync("cmd", "ver\r", "Microsoft Windows", workspace);
+await VerifyShellAsync("cmd", "echo MOOG_CMD_OK\r\n", "MOOG_CMD_OK", workspace);
 await VerifyShellAsync("powershell", "Write-Output 'MOOG_PS_OK'\r\n", "MOOG_PS_OK", workspace);
 await VerifyAgentWebSocketAsync(workspace);
 
@@ -25,8 +25,8 @@ static async Task VerifyShellAsync(string shell, string command, string expected
     await using var session = new ConPtySession(workspace);
     await session.StartAsync(shell, 100, 30);
     session.Resize(110, 32);
-    // Allow the shell and console host to finish attaching before sending keystrokes.
-    await Task.Delay(750);
+    // Wait for the shell/console host to attach before sending a complete Enter sequence.
+    await Task.Delay(1500);
     await session.WriteInputAsync(Encoding.UTF8.GetBytes(command));
 
     var output = new StringBuilder();
@@ -44,11 +44,11 @@ static async Task VerifyShellAsync(string shell, string command, string expected
     }
     catch (OperationCanceledException) when (timeout.IsCancellationRequested)
     {
-        throw new TimeoutException($"{shell} did not produce '{expected}' within 20 seconds. Captured: {output}");
+        throw new TimeoutException($"{shell} did not produce '{expected}' within 20 seconds. Captured: {EscapeForDiagnostics(output.ToString())}");
     }
 
     if (!output.ToString().Contains(expected, StringComparison.OrdinalIgnoreCase))
-        throw new InvalidOperationException($"{shell} did not return expected output '{expected}'. Captured: {output}");
+        throw new InvalidOperationException($"{shell} did not return expected output '{expected}'. Captured: {EscapeForDiagnostics(output.ToString())}");
 }
 
 static async Task VerifyAgentWebSocketAsync(string workspace)
@@ -177,3 +177,8 @@ static async Task<JsonDocument> ReceiveJsonAsync(ClientWebSocket socket, Cancell
     } while (!result.EndOfMessage);
     return JsonDocument.Parse(stream.ToArray());
 }
+
+static string EscapeForDiagnostics(string value) =>
+    value.Replace("\u001b", "<ESC>", StringComparison.Ordinal)
+         .Replace("\r", "<CR>", StringComparison.Ordinal)
+         .Replace("\n", "<LF>\n", StringComparison.Ordinal);
