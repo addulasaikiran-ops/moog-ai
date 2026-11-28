@@ -62,15 +62,19 @@ This is a controlled one-user prototype, not a public multi-tenant terminal serv
 
 ## Verification
 
-GitHub Actions runs on `windows-latest` and is configured to:
+The Windows GitHub Actions smoke suite is intended to cover:
 
-1. Restore and build the .NET agent.
-2. Build the ConPTY smoke test.
-3. Execute `ver` in CMD and `Get-Location` in Windows PowerShell through ConPTY.
-4. Verify terminal resizing.
-5. Start the agent, reject an invalid bearer token, verify an authenticated session, and reject a second concurrent session.
+1. CMD and Windows PowerShell 5.1 command execution and output.
+2. UTF-8/Unicode output and a 250-line output burst.
+3. ConPTY resize behavior and Ctrl+C interruption/recovery.
+4. WebSocket session creation, input, shell exit notification, and explicit close.
+5. Valid and invalid bearer-token handshakes.
+6. Invalid protocol messages, duplicate session creation on one socket, and rejection of a concurrent connection.
+7. Distinct working-directory roots and file-write isolation between direct ConPTY sessions.
 
-A green GitHub Actions run verifies behavior on Microsoft's hosted Windows runner. It does not prove deployment or operation on the user's own Windows Server. Final Phase 1 sign-off still requires a controlled run on a licensed Windows Server 2022/2025 test host under a dedicated non-admin identity. See [Windows Server test requirements](./WINDOWS_SERVER_TEST_REQUIREMENTS.md) for the preparation and acceptance checklist.
+The hosted-runner workspace test checks path separation and write behavior. It does **not** prove that NTFS ACLs prevent another Windows identity from reading or modifying the workspace. That permission check must be performed on the target Windows Server under a dedicated non-admin service identity. Verify that the service identity can access its assigned workspace and that an unrelated standard user cannot read, create, modify, or delete files there.
+
+A green GitHub Actions run verifies behavior on Microsoft's hosted Windows runner. It does not prove deployment or operation on the user's own Windows Server. Final Phase 1 sign-off still requires a controlled run on a licensed Windows Server 2022/2025 test host, including the NTFS ACL negative test. See [Windows Server test requirements](./WINDOWS_SERVER_TEST_REQUIREMENTS.md) for the preparation and acceptance checklist.
 
 ## Phase 1 completion gate
 
