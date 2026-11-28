@@ -81,7 +81,7 @@ public sealed class ConPtySession : IAsyncDisposable
             if (!NativeMethods.CreateProcessW(
                 null, mutableCommandLine, IntPtr.Zero, IntPtr.Zero, false,
                 NativeMethods.EXTENDED_STARTUPINFO_PRESENT | NativeMethods.CREATE_UNICODE_ENVIRONMENT,
-                IntPtr.Zero, _workspace, ref startup, out var processInfo))
+                IntPtr.Zero, _workspace, ref startup.StartupInfo, out var processInfo))
                 ThrowLastWin32("CreateProcessW");
 
             _process = processInfo.hProcess;
