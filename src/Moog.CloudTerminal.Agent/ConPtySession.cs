@@ -12,6 +12,7 @@ public sealed class ConPtySession : IAsyncDisposable
 {
     private readonly string _workspace;
     private SafeFileHandle? _input;
+    private StreamWriter? _inputWriter;
     private SafeFileHandle? _output;
     private IntPtr _pseudoConsole;
     private IntPtr _process;
@@ -95,6 +96,10 @@ public sealed class ConPtySession : IAsyncDisposable
             ptyOutput = null;
 
             _input = appInput;
+            _inputWriter = new StreamWriter(new FileStream(_input, FileAccess.Write, 4096, isAsync: false), new UTF8Encoding(false))
+            {
+                AutoFlush = true
+            };
             _output = appOutput;
             appInput = null;
             appOutput = null;
@@ -124,17 +129,13 @@ public sealed class ConPtySession : IAsyncDisposable
     public Task WriteInputAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var input = _input ?? throw new InvalidOperationException("The terminal session is not running.");
+        var writer = _inputWriter ?? throw new InvalidOperationException("The terminal session is not running.");
         if (bytes.IsEmpty) return Task.CompletedTask;
 
-        // Use the documented synchronous Win32 pipe API directly. This also lets
-        // us detect a short write instead of silently assuming all input was sent.
-        var payload = bytes.ToArray();
-        if (!NativeMethods.WriteFile(input, payload, checked((uint)payload.Length), out var written, IntPtr.Zero))
-            ThrowLastWin32("WriteFile(ConPTY input)");
-        if (written != payload.Length)
-            throw new IOException($"ConPTY accepted only {written} of {payload.Length} input bytes.");
-
+        // Match Microsoft's ConPTY sample: write UTF-8 text to the pipe and
+        // flush immediately so interactive keystrokes reach the pseudoconsole.
+        writer.Write(Encoding.UTF8.GetString(bytes.Span));
+        writer.Flush();
         return Task.CompletedTask;
     }
 
@@ -196,6 +197,7 @@ public sealed class ConPtySession : IAsyncDisposable
         _disposed = true;
 
         _outputStream?.Dispose();
+        _inputWriter?.Dispose();
         _input?.Dispose();
         _output?.Dispose();
 
