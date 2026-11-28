@@ -2,7 +2,7 @@
 
 ## Implemented prototype scope
 
-- Windows-only .NET 8 execution agent.
+- Windows-only .NET 10 LTS execution agent.
 - ConPTY-backed shell process implementation.
 - CMD and Windows PowerShell 5.1 launch modes.
 - Authenticated WebSocket endpoint for a controlled client.
@@ -20,7 +20,7 @@ Set these environment variables before starting the agent:
 
 The prototype uses `D:\MOOG-DATA\user-001` as the workspace. The agent binds only to `127.0.0.1:7081`; it must not be exposed directly to the public internet.
 
-Run from Windows with .NET 8 installed:
+Run from Windows with the .NET 10 runtime installed:
 
     $env:MOOG_AGENT_TOKEN = "<generate-a-random-secret-of-at-least-32-bytes>"
     $env:MOOG_WORKSPACE_ROOT = "D:\MOOG-DATA"
@@ -70,7 +70,7 @@ GitHub Actions runs on `windows-latest` and is configured to:
 4. Verify terminal resizing.
 5. Start the agent, reject an invalid bearer token, verify an authenticated session, and reject a second concurrent session.
 
-A green GitHub Actions run verifies behavior on Microsoft's hosted Windows runner. It does not prove deployment or operation on the user's own Windows Server. Final Phase 1 sign-off still requires a controlled run on the intended licensed Windows Server host under a dedicated non-admin identity.
+A green GitHub Actions run verifies behavior on Microsoft's hosted Windows runner. It does not prove deployment or operation on the user's own Windows Server. Final Phase 1 sign-off still requires a controlled run on a licensed Windows Server 2022/2025 test host under a dedicated non-admin identity. See [Windows Server test requirements](./WINDOWS_SERVER_TEST_REQUIREMENTS.md) for the preparation and acceptance checklist.
 
 ## Phase 1 completion gate
 
