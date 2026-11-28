@@ -38,7 +38,8 @@ public sealed class ConPtySession : IAsyncDisposable
             throw new ArgumentOutOfRangeException(nameof(columns), "Terminal dimensions are outside the supported range.");
 
         Directory.CreateDirectory(_workspace);
-        var (application, commandLine) = ResolveShell(shell);
+        var (application, arguments) = ResolveShell(shell);
+        var commandLine = new StringBuilder($"\"{application}\" {arguments}");
         SafeFileHandle? ptyInput = null;
         SafeFileHandle? ptyOutput = null;
         SafeFileHandle? appInput = null;
@@ -78,7 +79,7 @@ public sealed class ConPtySession : IAsyncDisposable
 
             var mutableCommandLine = new StringBuilder(commandLine);
             if (!NativeMethods.CreateProcessW(
-                application, mutableCommandLine, IntPtr.Zero, IntPtr.Zero, false,
+                null, mutableCommandLine, IntPtr.Zero, IntPtr.Zero, false,
                 NativeMethods.EXTENDED_STARTUPINFO_PRESENT | NativeMethods.CREATE_UNICODE_ENVIRONMENT,
                 IntPtr.Zero, _workspace, ref startup, out var processInfo))
                 ThrowLastWin32("CreateProcessW");
@@ -168,13 +169,13 @@ public sealed class ConPtySession : IAsyncDisposable
         if (hr != 0) Marshal.ThrowExceptionForHR(hr);
     }
 
-    private static (string Application, string CommandLine) ResolveShell(string shell)
+    private static (string Application, string Arguments) ResolveShell(string shell)
     {
         var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         return shell.ToLowerInvariant() switch
         {
-            "cmd" => (Path.Combine(windows, "System32", "cmd.exe"), "cmd.exe /Q"),
-            "powershell" => (Path.Combine(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "powershell.exe -NoLogo -NoProfile"),
+            "cmd" => (Path.Combine(windows, "System32", "cmd.exe"), "/D /Q"),
+            "powershell" => (Path.Combine(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoLogo -NoProfile"),
             _ => throw new ArgumentException("Only cmd and powershell shells are allowed.", nameof(shell))
         };
     }
