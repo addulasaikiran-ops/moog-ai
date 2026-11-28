@@ -174,8 +174,8 @@ public sealed class ConPtySession : IAsyncDisposable
         var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         return shell.ToLowerInvariant() switch
         {
-            "cmd" => (Path.Combine(windows, "System32", "cmd.exe"), "/D /Q"),
-            "powershell" => (Path.Combine(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoLogo -NoProfile"),
+            "cmd" => (Path.Combine(windows, "System32", "cmd.exe"), "/D /Q /K"),
+            "powershell" => (Path.Combine(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoLogo -NoProfile -NoExit"),
             _ => throw new ArgumentException("Only cmd and powershell shells are allowed.", nameof(shell))
         };
     }
