@@ -133,10 +133,9 @@ static async Task HandleTerminalAsync(WebSocket socket, string workspaceRoot, Ca
 
                 case "terminal.input":
                     if (session is null) throw new InvalidOperationException("Create a session before sending input.");
-                    // Terminal clients commonly send CR for Enter; ConPTY expects LF in its input stream.
-                    // Normalize CRLF and bare CR without changing the rest of the UTF-8 payload.
-                    var terminalInput = (command.Data ?? string.Empty).Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
-                    var input = Encoding.UTF8.GetBytes(terminalInput);
+                    // Preserve terminal control characters exactly as supplied by the client.
+                    // Enter is carriage return (CR) in Microsoft's ConPTY samples.
+                    var input = Encoding.UTF8.GetBytes(command.Data ?? string.Empty);
                     if (input.Length > 8192) throw new InvalidDataException("Terminal input exceeds 8 KiB.");
                     await session.WriteInputAsync(input, lifetime.Token);
                     break;
