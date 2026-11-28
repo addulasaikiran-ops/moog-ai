@@ -1,0 +1,38 @@
+name: Phase 1 - Windows execution engine
+
+on:
+  push:
+    branches:
+      - phase-1/windows-execution-engine
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore
+        run: dotnet restore src/Moog.CloudTerminal.Agent/Moog.CloudTerminal.Agent.csproj
+
+      - name: Build agent
+        run: dotnet build src/Moog.CloudTerminal.Agent/Moog.CloudTerminal.Agent.csproj --configuration Release --no-restore
+
+      - name: Build ConPTY smoke test
+        run: dotnet build tests/Moog.CloudTerminal.ConPtySmoke/Moog.CloudTerminal.ConPtySmoke.csproj --configuration Release
+
+      - name: Run ConPTY smoke test
+        run: dotnet run --project tests/Moog.CloudTerminal.ConPtySmoke/Moog.CloudTerminal.ConPtySmoke.csproj --configuration Release --no-build
