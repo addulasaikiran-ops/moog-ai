@@ -77,7 +77,7 @@ public sealed class ConPtySession : IAsyncDisposable
                 _pseudoConsole, (IntPtr)IntPtr.Size, IntPtr.Zero, IntPtr.Zero))
                 ThrowLastWin32("UpdateProcThreadAttribute");
 
-            var mutableCommandLine = new StringBuilder(commandLine);
+            var mutableCommandLine = new StringBuilder(commandLine.ToString());
             if (!NativeMethods.CreateProcessW(
                 null, mutableCommandLine, IntPtr.Zero, IntPtr.Zero, false,
                 NativeMethods.EXTENDED_STARTUPINFO_PRESENT | NativeMethods.CREATE_UNICODE_ENVIRONMENT,
