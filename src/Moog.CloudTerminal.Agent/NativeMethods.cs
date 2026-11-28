@@ -85,7 +85,7 @@ internal static class NativeMethods
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     internal static extern bool CreateProcessW(
-        string lpApplicationName,
+        string? lpApplicationName,
         System.Text.StringBuilder lpCommandLine,
         IntPtr lpProcessAttributes,
         IntPtr lpThreadAttributes,
