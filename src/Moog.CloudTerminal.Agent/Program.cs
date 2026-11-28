@@ -133,6 +133,8 @@ static async Task HandleTerminalAsync(WebSocket socket, string workspaceRoot, Ca
 
                 case "terminal.input":
                     if (session is null) throw new InvalidOperationException("Create a session before sending input.");
+                    // Preserve terminal control characters exactly as supplied by the client.
+                    // Enter is carriage return (CR) in Microsoft's ConPTY samples.
                     var input = Encoding.UTF8.GetBytes(command.Data ?? string.Empty);
                     if (input.Length > 8192) throw new InvalidDataException("Terminal input exceeds 8 KiB.");
                     await session.WriteInputAsync(input, lifetime.Token);

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - phase-1/windows-execution-engine
+      - fix/phase1-conpty-verification
   pull_request:
     branches:
       - main
@@ -11,7 +12,7 @@ on:
 
 concurrency:
   group: phase1-windows-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -27,7 +28,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
 
       - name: Restore
         run: dotnet restore src/Moog.CloudTerminal.Agent/Moog.CloudTerminal.Agent.csproj

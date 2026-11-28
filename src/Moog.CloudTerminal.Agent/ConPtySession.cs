@@ -12,11 +12,11 @@ public sealed class ConPtySession : IAsyncDisposable
 {
     private readonly string _workspace;
     private SafeFileHandle? _input;
+    private StreamWriter? _inputWriter;
     private SafeFileHandle? _output;
     private IntPtr _pseudoConsole;
     private IntPtr _process;
     private IntPtr _thread;
-    private FileStream? _inputStream;
     private FileStream? _outputStream;
     private bool _disposed;
 
@@ -38,7 +38,8 @@ public sealed class ConPtySession : IAsyncDisposable
             throw new ArgumentOutOfRangeException(nameof(columns), "Terminal dimensions are outside the supported range.");
 
         Directory.CreateDirectory(_workspace);
-        var (application, commandLine) = ResolveShell(shell);
+        var (application, arguments) = ResolveShell(shell);
+        var commandLine = new StringBuilder($"\"{application}\" {arguments}");
         SafeFileHandle? ptyInput = null;
         SafeFileHandle? ptyOutput = null;
         SafeFileHandle? appInput = null;
@@ -76,9 +77,9 @@ public sealed class ConPtySession : IAsyncDisposable
                 _pseudoConsole, (IntPtr)IntPtr.Size, IntPtr.Zero, IntPtr.Zero))
                 ThrowLastWin32("UpdateProcThreadAttribute");
 
-            var mutableCommandLine = new StringBuilder(commandLine);
+            var mutableCommandLine = new StringBuilder(commandLine.ToString());
             if (!NativeMethods.CreateProcessW(
-                application, mutableCommandLine, IntPtr.Zero, IntPtr.Zero, false,
+                null, mutableCommandLine, IntPtr.Zero, IntPtr.Zero, false,
                 NativeMethods.EXTENDED_STARTUPINFO_PRESENT | NativeMethods.CREATE_UNICODE_ENVIRONMENT,
                 IntPtr.Zero, _workspace, ref startup, out var processInfo))
                 ThrowLastWin32("CreateProcessW");
@@ -95,10 +96,13 @@ public sealed class ConPtySession : IAsyncDisposable
             ptyOutput = null;
 
             _input = appInput;
+            _inputWriter = new StreamWriter(new FileStream(_input, FileAccess.Write, 4096, isAsync: false), new UTF8Encoding(false))
+            {
+                AutoFlush = true
+            };
             _output = appOutput;
             appInput = null;
             appOutput = null;
-            _inputStream = new FileStream(_input, FileAccess.Write, 4096, isAsync: false);
             _outputStream = new FileStream(_output, FileAccess.Read, 4096, isAsync: false);
             await Task.CompletedTask.WaitAsync(cancellationToken);
         }
@@ -125,10 +129,13 @@ public sealed class ConPtySession : IAsyncDisposable
     public Task WriteInputAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (_inputStream is null) throw new InvalidOperationException("The terminal session is not running.");
-        // ConPTY communication pipes are documented as synchronous handles.
-        _inputStream.Write(bytes.Span);
-        _inputStream.Flush();
+        var writer = _inputWriter ?? throw new InvalidOperationException("The terminal session is not running.");
+        if (bytes.IsEmpty) return Task.CompletedTask;
+
+        // Match Microsoft's ConPTY sample: write UTF-8 text to the pipe and
+        // flush immediately so interactive keystrokes reach the pseudoconsole.
+        writer.Write(Encoding.UTF8.GetString(bytes.Span));
+        writer.Flush();
         return Task.CompletedTask;
     }
 
@@ -168,13 +175,13 @@ public sealed class ConPtySession : IAsyncDisposable
         if (hr != 0) Marshal.ThrowExceptionForHR(hr);
     }
 
-    private static (string Application, string CommandLine) ResolveShell(string shell)
+    private static (string Application, string Arguments) ResolveShell(string shell)
     {
         var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
         return shell.ToLowerInvariant() switch
         {
-            "cmd" => (Path.Combine(windows, "System32", "cmd.exe"), "cmd.exe /Q"),
-            "powershell" => (Path.Combine(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "powershell.exe -NoLogo -NoProfile"),
+            "cmd" => (Path.Combine(windows, "System32", "cmd.exe"), "/D /Q /K"),
+            "powershell" => (Path.Combine(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoLogo -NoProfile -NoExit"),
             _ => throw new ArgumentException("Only cmd and powershell shells are allowed.", nameof(shell))
         };
     }
@@ -189,8 +196,8 @@ public sealed class ConPtySession : IAsyncDisposable
         if (_disposed) return ValueTask.CompletedTask;
         _disposed = true;
 
-        _inputStream?.Dispose();
         _outputStream?.Dispose();
+        _inputWriter?.Dispose();
         _input?.Dispose();
         _output?.Dispose();
 
