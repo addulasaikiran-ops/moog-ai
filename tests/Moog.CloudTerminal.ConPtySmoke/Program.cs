@@ -25,6 +25,8 @@ static async Task VerifyShellAsync(string shell, string command, string expected
     await using var session = new ConPtySession(workspace);
     await session.StartAsync(shell, 100, 30);
     session.Resize(110, 32);
+    // Allow the shell and console host to finish attaching before sending keystrokes.
+    await Task.Delay(750);
     await session.WriteInputAsync(Encoding.UTF8.GetBytes(command));
 
     var output = new StringBuilder();
