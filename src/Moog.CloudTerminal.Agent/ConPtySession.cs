@@ -1,0 +1,194 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
+
+namespace Moog.CloudTerminal.Agent;
+
+/// <summary>
+/// Owns one ConPTY-backed shell process. The caller must run this process under a
+/// dedicated, non-administrator Windows identity and provide a private workspace.
+/// </summary>
+public sealed class ConPtySession : IAsyncDisposable
+{
+    private readonly string _workspace;
+    private SafeFileHandle? _input;
+    private SafeFileHandle? _output;
+    private IntPtr _pseudoConsole;
+    private IntPtr _process;
+    private IntPtr _thread;
+    private FileStream? _inputStream;
+    private FileStream? _outputStream;
+    private bool _disposed;
+
+    public ConPtySession(string workspace)
+    {
+        if (!OperatingSystem.IsWindows())
+            throw new PlatformNotSupportedException("MOOG ConPTY sessions require Windows.");
+        _workspace = Path.GetFullPath(workspace);
+    }
+
+    public uint ProcessId { get; private set; }
+
+    public async Task StartAsync(string shell, int columns = 120, int rows = 30, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_pseudoConsole != IntPtr.Zero)
+            throw new InvalidOperationException("This terminal session has already started.");
+
+        Directory.CreateDirectory(_workspace);
+        var (application, commandLine) = ResolveShell(shell);
+        SafeFileHandle? ptyInput = null;
+        SafeFileHandle? ptyOutput = null;
+        SafeFileHandle? appInput = null;
+        SafeFileHandle? appOutput = null;
+        IntPtr attributeList = IntPtr.Zero;
+
+        try
+        {
+            if (!NativeMethods.CreatePipe(out ptyInput, out appInput, IntPtr.Zero, 0))
+                ThrowLastWin32("CreatePipe(input)");
+            if (!NativeMethods.CreatePipe(out appOutput, out ptyOutput, IntPtr.Zero, 0))
+                ThrowLastWin32("CreatePipe(output)");
+
+            if (!NativeMethods.SetHandleInformation(appInput, NativeMethods.HANDLE_FLAG_INHERIT, 0) ||
+                !NativeMethods.SetHandleInformation(appOutput, NativeMethods.HANDLE_FLAG_INHERIT, 0))
+                ThrowLastWin32("SetHandleInformation");
+
+            var hr = NativeMethods.CreatePseudoConsole(new NativeMethods.Coord((short)columns, (short)rows), ptyInput, ptyOutput, 0, out _pseudoConsole);
+            if (hr != 0)
+                Marshal.ThrowExceptionForHR(hr);
+
+            // ConPTY duplicates the supplied pipe handles. Close the parent copies
+            // that are not used by the application after the pseudo console is made.
+            ptyInput.Dispose();
+            ptyInput = null;
+            ptyOutput.Dispose();
+            ptyOutput = null;
+
+            IntPtr attributeListSize = IntPtr.Zero;
+            _ = NativeMethods.InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref attributeListSize);
+            attributeList = Marshal.AllocHGlobal(attributeListSize);
+            if (!NativeMethods.InitializeProcThreadAttributeList(attributeList, 1, 0, ref attributeListSize))
+                ThrowLastWin32("InitializeProcThreadAttributeList");
+
+            var pseudoConsolePointer = Marshal.AllocHGlobal(IntPtr.Size);
+            try
+            {
+                Marshal.WriteIntPtr(pseudoConsolePointer, _pseudoConsole);
+                if (!NativeMethods.UpdateProcThreadAttribute(
+                    attributeList, 0, (IntPtr)NativeMethods.PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
+                    pseudoConsolePointer, (IntPtr)IntPtr.Size, IntPtr.Zero, IntPtr.Zero))
+                    ThrowLastWin32("UpdateProcThreadAttribute");
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(pseudoConsolePointer);
+            }
+
+            var startup = new NativeMethods.StartupInfoEx
+            {
+                StartupInfo = new NativeMethods.StartupInfo { cb = Marshal.SizeOf<NativeMethods.StartupInfoEx>() },
+                lpAttributeList = attributeList
+            };
+            var mutableCommandLine = new StringBuilder(commandLine);
+            if (!NativeMethods.CreateProcessW(
+                application, mutableCommandLine, IntPtr.Zero, IntPtr.Zero, true,
+                NativeMethods.EXTENDED_STARTUPINFO_PRESENT | NativeMethods.CREATE_UNICODE_ENVIRONMENT,
+                IntPtr.Zero, _workspace, ref startup, out var processInfo))
+                ThrowLastWin32("CreateProcessW");
+
+            _process = processInfo.hProcess;
+            _thread = processInfo.hThread;
+            ProcessId = processInfo.dwProcessId;
+
+            _input = appInput;
+            _output = appOutput;
+            appInput = null;
+            appOutput = null;
+            _inputStream = new FileStream(_input, FileAccess.Write, 4096, isAsync: false);
+            _outputStream = new FileStream(_output, FileAccess.Read, 4096, isAsync: false);
+            await Task.CompletedTask.WaitAsync(cancellationToken);
+        }
+        catch
+        {
+            await DisposeAsync();
+            throw;
+        }
+        finally
+        {
+            if (attributeList != IntPtr.Zero)
+            {
+                NativeMethods.DeleteProcThreadAttributeList(attributeList);
+                Marshal.FreeHGlobal(attributeList);
+            }
+            ptyInput?.Dispose();
+            ptyOutput?.Dispose();
+            appInput?.Dispose();
+            appOutput?.Dispose();
+        }
+    }
+
+    public async Task WriteInputAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken = default)
+    {
+        if (_inputStream is null) throw new InvalidOperationException("The terminal session is not running.");
+        await _inputStream.WriteAsync(bytes, cancellationToken);
+        await _inputStream.FlushAsync(cancellationToken);
+    }
+
+    public async Task<int> ReadOutputAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        if (_outputStream is null) throw new InvalidOperationException("The terminal session is not running.");
+        return await _outputStream.ReadAsync(buffer, cancellationToken);
+    }
+
+    public void Resize(int columns, int rows)
+    {
+        if (_pseudoConsole == IntPtr.Zero) throw new InvalidOperationException("The terminal session is not running.");
+        if (columns is < 20 or > 300 || rows is < 5 or > 200)
+            throw new ArgumentOutOfRangeException(nameof(columns), "Terminal dimensions are outside the supported range.");
+        var hr = NativeMethods.ResizePseudoConsole(_pseudoConsole, new NativeMethods.Coord((short)columns, (short)rows));
+        if (hr != 0) Marshal.ThrowExceptionForHR(hr);
+    }
+
+    private static (string Application, string CommandLine) ResolveShell(string shell)
+    {
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        return shell.ToLowerInvariant() switch
+        {
+            "cmd" => (Path.Combine(windows, "System32", "cmd.exe"), "cmd.exe /Q"),
+            "powershell" => (Path.Combine(windows, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "powershell.exe -NoLogo -NoProfile"),
+            _ => throw new ArgumentException("Only cmd and powershell shells are allowed.", nameof(shell))
+        };
+    }
+
+    private static void ThrowLastWin32(string operation)
+    {
+        throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), operation);
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        if (_disposed) return ValueTask.CompletedTask;
+        _disposed = true;
+
+        _inputStream?.Dispose();
+        _outputStream?.Dispose();
+        _input?.Dispose();
+        _output?.Dispose();
+
+        if (_process != IntPtr.Zero)
+        {
+            _ = NativeMethods.TerminateProcess(_process, 0);
+            _ = NativeMethods.WaitForSingleObject(_process, 5000);
+        }
+        if (_pseudoConsole != IntPtr.Zero)
+        {
+            NativeMethods.ClosePseudoConsole(_pseudoConsole);
+            _pseudoConsole = IntPtr.Zero;
+        }
+        if (_thread != IntPtr.Zero) { _ = NativeMethods.CloseHandle(_thread); _thread = IntPtr.Zero; }
+        if (_process != IntPtr.Zero) { _ = NativeMethods.CloseHandle(_process); _process = IntPtr.Zero; }
+        return ValueTask.CompletedTask;
+    }
+}
