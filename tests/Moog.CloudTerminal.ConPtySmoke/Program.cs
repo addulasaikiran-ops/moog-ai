@@ -23,18 +23,18 @@ return 0;
 
 static async Task VerifyShellMatrixAsync(string root)
 {
-    await VerifyCommandAsync("cmd", "echo MOOG_CMD_OK\n", "MOOG_CMD_OK", root);
-    await VerifyCommandAsync("powershell", "if ($PSVersionTable.PSVersion.ToString() -ne '5.1') { throw 'Expected Windows PowerShell 5.1' }; Write-Output 'MOOG_PS51_OK'\n", "MOOG_PS51_OK", root);
+    await VerifyCommandAsync("cmd", "echo MOOG_CMD_OK\r", "MOOG_CMD_OK", root);
+    await VerifyCommandAsync("powershell", "if ($PSVersionTable.PSVersion.ToString() -ne '5.1') { throw 'Expected Windows PowerShell 5.1' }; Write-Output 'MOOG_PS51_OK'\r", "MOOG_PS51_OK", root);
 
     await VerifyCommandAsync(
         "powershell",
-        "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); Write-Output 'MOOG_UNICODE_世界_నమస్కారం'\n",
+        "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new(); Write-Output 'MOOG_UNICODE_世界_నమస్కారం'\r",
         "MOOG_UNICODE_世界_నమస్కారం",
         root);
 
     await VerifyCommandAsync(
         "powershell",
-        "1..250 | ForEach-Object { Write-Output ('MOOG_LONG_' + $_) }\n",
+        "1..250 | ForEach-Object { Write-Output ('MOOG_LONG_' + $_) }\r",
         "MOOG_LONG_250",
         root,
         TimeSpan.FromSeconds(30));
@@ -43,17 +43,17 @@ static async Task VerifyShellMatrixAsync(string root)
     {
         resized.Resize(110, 32);
         await resized.WriteInputAsync(Encoding.UTF8.GetBytes(
-            "Write-Output ('MOOG_RESIZE_' + $Host.UI.RawUI.WindowSize.Width + 'x' + $Host.UI.RawUI.WindowSize.Height)\n"));
+            "Write-Output ('MOOG_RESIZE_' + $Host.UI.RawUI.WindowSize.Width + 'x' + $Host.UI.RawUI.WindowSize.Height)\r"));
         await ReadUntilAsync(resized, "MOOG_RESIZE_110x32", TimeSpan.FromSeconds(15));
     }
 
     await using (var interrupted = await StartShellAsync("powershell", Path.Combine(root, "ctrl-c")))
     {
-        await interrupted.WriteInputAsync(Encoding.UTF8.GetBytes("Start-Sleep -Seconds 30\n"));
+        await interrupted.WriteInputAsync(Encoding.UTF8.GetBytes("Start-Sleep -Seconds 30\r"));
         await Task.Delay(700);
         await interrupted.WriteInputAsync(new byte[] { 0x03 });
         await Task.Delay(500);
-        await interrupted.WriteInputAsync(Encoding.UTF8.GetBytes("Write-Output 'MOOG_CTRL_C_OK'\n"));
+        await interrupted.WriteInputAsync(Encoding.UTF8.GetBytes("Write-Output 'MOOG_CTRL_C_OK'\r"));
         await ReadUntilAsync(interrupted, "MOOG_CTRL_C_OK", TimeSpan.FromSeconds(15));
     }
 }
@@ -103,13 +103,13 @@ static async Task VerifyWorkspaceIsolationAsync(string root)
     var secondRoot = Path.Combine(root, "workspace-b");
     await using (var first = await StartShellAsync("cmd", firstRoot))
     {
-        await first.WriteInputAsync(Encoding.UTF8.GetBytes("echo WORKSPACE_A>isolation.txt & echo MOOG_WORKSPACE_A_WRITTEN\n"));
+        await first.WriteInputAsync(Encoding.UTF8.GetBytes("echo WORKSPACE_A>isolation.txt & echo MOOG_WORKSPACE_A_WRITTEN\r"));
         await ReadUntilAsync(first, "MOOG_WORKSPACE_A_WRITTEN", TimeSpan.FromSeconds(15));
     }
 
     await using (var second = await StartShellAsync("cmd", secondRoot))
     {
-        await second.WriteInputAsync(Encoding.UTF8.GetBytes("echo WORKSPACE_B>isolation.txt & echo MOOG_WORKSPACE_B_WRITTEN\n"));
+        await second.WriteInputAsync(Encoding.UTF8.GetBytes("echo WORKSPACE_B>isolation.txt & echo MOOG_WORKSPACE_B_WRITTEN\r"));
         await ReadUntilAsync(second, "MOOG_WORKSPACE_B_WRITTEN", TimeSpan.FromSeconds(15));
     }
 
@@ -258,10 +258,10 @@ static async Task VerifyWebSocketInputAndExitAsync(string token)
     using var socket = await ConnectAsync(token);
     await CreateCmdSessionAsync(socket);
     await SendAsync(socket, new { type = "terminal.resize", columns = 110, rows = 32 }, CancellationToken.None);
-    await SendAsync(socket, new { type = "terminal.input", data = "echo MOOG_WS_INPUT_OK\n" }, CancellationToken.None);
+    await SendAsync(socket, new { type = "terminal.input", data = "echo MOOG_WS_INPUT_OK\r" }, CancellationToken.None);
     await ReadUntilOutputFrameAsync(socket, "MOOG_WS_INPUT_OK", TimeSpan.FromSeconds(20));
 
-    await SendAsync(socket, new { type = "terminal.input", data = "exit\n" }, CancellationToken.None);
+    await SendAsync(socket, new { type = "terminal.input", data = "exit\r" }, CancellationToken.None);
     await ReadUntilTypeAsync(socket, "session.exited", TimeSpan.FromSeconds(20));
 }
 
@@ -349,5 +349,5 @@ static async Task<JsonDocument> ReceiveJsonAsync(ClientWebSocket socket, Cancell
 
 static string Escape(string value) =>
     value.Replace("\u001b", "<ESC>", StringComparison.Ordinal)
-         .Replace("\n", "<CR>", StringComparison.Ordinal)
-         .Replace("\n", "<LF>\n", StringComparison.Ordinal);
+         .Replace("\r", "<CR>", StringComparison.Ordinal)
+         .Replace("\r", "<LF>\r", StringComparison.Ordinal);
