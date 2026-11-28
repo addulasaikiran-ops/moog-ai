@@ -57,6 +57,9 @@ internal static class NativeMethods
     internal static extern bool SetHandleInformation(SafeFileHandle hObject, uint dwMask, uint dwFlags);
 
     [DllImport("kernel32.dll", SetLastError = true)]
+    internal static extern bool WriteFile(SafeFileHandle hFile, byte[] lpBuffer, uint nNumberOfBytesToWrite, out uint lpNumberOfBytesWritten, IntPtr lpOverlapped);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
     internal static extern bool PeekNamedPipe(
         SafeFileHandle hNamedPipe,
         IntPtr lpBuffer,
