@@ -57,6 +57,15 @@ internal static class NativeMethods
     internal static extern bool SetHandleInformation(SafeFileHandle hObject, uint dwMask, uint dwFlags);
 
     [DllImport("kernel32.dll", SetLastError = true)]
+    internal static extern bool PeekNamedPipe(
+        SafeFileHandle hNamedPipe,
+        IntPtr lpBuffer,
+        uint nBufferSize,
+        IntPtr lpBytesRead,
+        out uint lpTotalBytesAvail,
+        IntPtr lpBytesLeftThisMessage);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
     internal static extern int CreatePseudoConsole(Coord size, SafeFileHandle hInput, SafeFileHandle hOutput, uint dwFlags, out IntPtr phPC);
 
     [DllImport("kernel32.dll", SetLastError = true)]
