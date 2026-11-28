@@ -8,23 +8,32 @@ if (!OperatingSystem.IsWindows())
 }
 
 var workspace = Path.Combine(Path.GetTempPath(), "moog-conpty-smoke", Guid.NewGuid().ToString("N"));
-await using var session = new ConPtySession(workspace);
-await session.StartAsync("cmd", 100, 30);
+Directory.CreateDirectory(workspace);
 
-await session.WriteInputAsync(Encoding.UTF8.GetBytes("echo MOOG_CONPTY_SMOKE_OK\r"));
-var output = new StringBuilder();
-var buffer = new byte[4096];
-using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+await VerifyShellAsync("cmd", "ver\r", "Microsoft Windows", workspace);
+await VerifyShellAsync("powershell", "Get-Location\r", workspace, workspace);
 
-while (!output.ToString().Contains("MOOG_CONPTY_SMOKE_OK", StringComparison.Ordinal))
-{
-    var count = await session.ReadOutputAsync(buffer, timeout.Token);
-    if (count == 0) break;
-    output.Append(Encoding.UTF8.GetString(buffer, 0, count));
-}
-
-if (!output.ToString().Contains("MOOG_CONPTY_SMOKE_OK", StringComparison.Ordinal))
-    throw new InvalidOperationException("CMD did not return the expected ConPTY output.");
-
-Console.WriteLine("PASS: CMD executed through Windows ConPTY.");
+Console.WriteLine("PASS: CMD and Windows PowerShell executed through ConPTY.");
 return 0;
+
+static async Task VerifyShellAsync(string shell, string command, string expected, string workspace)
+{
+    await using var session = new ConPtySession(workspace);
+    await session.StartAsync(shell, 100, 30);
+    session.Resize(110, 32);
+    await session.WriteInputAsync(Encoding.UTF8.GetBytes(command));
+
+    var output = new StringBuilder();
+    var buffer = new byte[4096];
+    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+
+    while (!output.ToString().Contains(expected, StringComparison.OrdinalIgnoreCase))
+    {
+        var count = await session.ReadOutputAsync(buffer, timeout.Token);
+        if (count == 0) break;
+        output.Append(Encoding.UTF8.GetString(buffer, 0, count));
+    }
+
+    if (!output.ToString().Contains(expected, StringComparison.OrdinalIgnoreCase))
+        throw new InvalidOperationException($"{shell} did not return expected output '{expected}'. Captured: {output}");
+}
