@@ -16,7 +16,6 @@ public sealed class ConPtySession : IAsyncDisposable
     private IntPtr _pseudoConsole;
     private IntPtr _process;
     private IntPtr _thread;
-    private FileStream? _inputStream;
     private FileStream? _outputStream;
     private bool _disposed;
 
@@ -99,7 +98,6 @@ public sealed class ConPtySession : IAsyncDisposable
             _output = appOutput;
             appInput = null;
             appOutput = null;
-            _inputStream = new FileStream(_input, FileAccess.Write, 4096, isAsync: false);
             _outputStream = new FileStream(_output, FileAccess.Read, 4096, isAsync: false);
             await Task.CompletedTask.WaitAsync(cancellationToken);
         }
@@ -126,10 +124,17 @@ public sealed class ConPtySession : IAsyncDisposable
     public Task WriteInputAsync(ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (_inputStream is null) throw new InvalidOperationException("The terminal session is not running.");
-        // ConPTY communication pipes are documented as synchronous handles.
-        _inputStream.Write(bytes.Span);
-        _inputStream.Flush();
+        var input = _input ?? throw new InvalidOperationException("The terminal session is not running.");
+        if (bytes.IsEmpty) return Task.CompletedTask;
+
+        // Use the documented synchronous Win32 pipe API directly. This also lets
+        // us detect a short write instead of silently assuming all input was sent.
+        var payload = bytes.ToArray();
+        if (!NativeMethods.WriteFile(input, payload, checked((uint)payload.Length), out var written, IntPtr.Zero))
+            ThrowLastWin32("WriteFile(ConPTY input)");
+        if (written != payload.Length)
+            throw new IOException($"ConPTY accepted only {written} of {payload.Length} input bytes.");
+
         return Task.CompletedTask;
     }
 
@@ -190,7 +195,6 @@ public sealed class ConPtySession : IAsyncDisposable
         if (_disposed) return ValueTask.CompletedTask;
         _disposed = true;
 
-        _inputStream?.Dispose();
         _outputStream?.Dispose();
         _input?.Dispose();
         _output?.Dispose();
