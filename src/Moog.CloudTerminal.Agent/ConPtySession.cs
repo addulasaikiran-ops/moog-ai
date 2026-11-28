@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
@@ -35,6 +34,8 @@ public sealed class ConPtySession : IAsyncDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_pseudoConsole != IntPtr.Zero)
             throw new InvalidOperationException("This terminal session has already started.");
+        if (columns is < 20 or > 300 || rows is < 5 or > 200)
+            throw new ArgumentOutOfRangeException(nameof(columns), "Terminal dimensions are outside the supported range.");
 
         Directory.CreateDirectory(_workspace);
         var (application, commandLine) = ResolveShell(shell);
@@ -58,13 +59,6 @@ public sealed class ConPtySession : IAsyncDisposable
             var hr = NativeMethods.CreatePseudoConsole(new NativeMethods.Coord((short)columns, (short)rows), ptyInput, ptyOutput, 0, out _pseudoConsole);
             if (hr != 0)
                 Marshal.ThrowExceptionForHR(hr);
-
-            // ConPTY duplicates the supplied pipe handles. Close the parent copies
-            // that are not used by the application after the pseudo console is made.
-            ptyInput.Dispose();
-            ptyInput = null;
-            ptyOutput.Dispose();
-            ptyOutput = null;
 
             IntPtr attributeListSize = IntPtr.Zero;
             _ = NativeMethods.InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref attributeListSize);
@@ -101,6 +95,13 @@ public sealed class ConPtySession : IAsyncDisposable
             _process = processInfo.hProcess;
             _thread = processInfo.hThread;
             ProcessId = processInfo.dwProcessId;
+
+            // Microsoft documents that the PTY-side pipe handles are closed only
+            // after CreateProcess has attached the child to the pseudoconsole.
+            ptyInput.Dispose();
+            ptyInput = null;
+            ptyOutput.Dispose();
+            ptyOutput = null;
 
             _input = appInput;
             _output = appOutput;
