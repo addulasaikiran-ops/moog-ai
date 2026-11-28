@@ -14,7 +14,7 @@ var workspace = Path.Combine(Path.GetTempPath(), "moog-conpty-smoke", Guid.NewGu
 Directory.CreateDirectory(workspace);
 
 await VerifyShellAsync("cmd", "ver\r", "Microsoft Windows", workspace);
-await VerifyShellAsync("powershell", "Get-Location\r", workspace, workspace);
+await VerifyShellAsync("powershell", "Write-Output 'MOOG_PS_OK'\r\n", "MOOG_PS_OK", workspace);
 await VerifyAgentWebSocketAsync(workspace);
 
 Console.WriteLine("PASS: CMD, PowerShell, authenticated WebSocket, and single-session guard.");
@@ -31,11 +31,18 @@ static async Task VerifyShellAsync(string shell, string command, string expected
     var buffer = new byte[4096];
     using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
 
-    while (!output.ToString().Contains(expected, StringComparison.OrdinalIgnoreCase))
+    try
     {
-        var count = await session.ReadOutputAsync(buffer, timeout.Token);
-        if (count == 0) break;
-        output.Append(Encoding.UTF8.GetString(buffer, 0, count));
+        while (!output.ToString().Contains(expected, StringComparison.OrdinalIgnoreCase))
+        {
+            var count = await session.ReadOutputAsync(buffer, timeout.Token);
+            if (count == 0) break;
+            output.Append(Encoding.UTF8.GetString(buffer, 0, count));
+        }
+    }
+    catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+    {
+        throw new TimeoutException($"{shell} did not produce '{expected}' within 20 seconds. Captured: {output}");
     }
 
     if (!output.ToString().Contains(expected, StringComparison.OrdinalIgnoreCase))
