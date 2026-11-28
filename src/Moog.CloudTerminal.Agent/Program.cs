@@ -31,6 +31,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 7081));
 var app = builder.Build();
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
+using var prototypeSessionSlot = new SemaphoreSlim(1, 1);
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "moog-windows-agent" }));
 
@@ -52,8 +53,21 @@ app.Map("/terminal", async context =>
         return;
     }
 
-    using var socket = await context.WebSockets.AcceptWebSocketAsync();
-    await HandleTerminalAsync(socket, workspaceRoot, context.RequestAborted);
+    if (!await prototypeSessionSlot.WaitAsync(0, context.RequestAborted))
+    {
+        context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        return;
+    }
+
+    try
+    {
+        using var socket = await context.WebSockets.AcceptWebSocketAsync();
+        await HandleTerminalAsync(socket, workspaceRoot, context.RequestAborted);
+    }
+    finally
+    {
+        prototypeSessionSlot.Release();
+    }
 });
 
 await app.RunAsync();
