@@ -137,7 +137,8 @@ public sealed class ConPtySession : IAsyncDisposable
         var stream = _outputStream ?? throw new InvalidOperationException("The terminal session is not running.");
         // Read on a worker thread so the synchronous ConPTY pipe does not block the
         // WebSocket receive loop. Disposing the stream during teardown releases a blocked read.
-        return await Task.Run(() => stream.Read(buffer.Span), cancellationToken);
+        var readTask = Task.Run(() => stream.Read(buffer.Span));
+        return await readTask.WaitAsync(cancellationToken);
     }
 
     public void Resize(int columns, int rows)
